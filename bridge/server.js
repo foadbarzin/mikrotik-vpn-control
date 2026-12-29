@@ -16,13 +16,26 @@ const routerAgent = new https.Agent({ rejectUnauthorized: false, keepAlive: true
 const auth = "Basic " + Buffer.from(USER + ":" + PASS).toString("base64");
 
 async function routerGet(path) {
-  const response = await fetch(ROUTER.replace(/\/$/, "") + "/rest/" + path, {
-    headers: { authorization: auth, accept: "application/json" },
-    dispatcher: undefined,
-    agent: routerAgent
+  return new Promise((resolve, reject) => {
+    const url = new URL(ROUTER.replace(/\/$/, "") + "/rest/" + path);
+    const request = https.request(url, {
+      method: "GET",
+      headers: { authorization: auth, accept: "application/json" },
+      agent: routerAgent,
+      timeout: 8000
+    }, response => {
+      let body = "";
+      response.setEncoding("utf8");
+      response.on("data", chunk => body += chunk);
+      response.on("end", () => {
+        if (response.statusCode < 200 || response.statusCode >= 300) return reject(new Error("RouterOS REST returned HTTP " + response.statusCode));
+        try { resolve(JSON.parse(body)); } catch { reject(new Error("Invalid JSON from RouterOS REST")); }
+      });
+    });
+    request.on("timeout", () => request.destroy(new Error("RouterOS request timed out")));
+    request.on("error", reject);
+    request.end();
   });
-  if (!response.ok) throw new Error("RouterOS REST returned HTTP " + response.status);
-  return response.json();
 }
 
 function send(res, status, data) {
