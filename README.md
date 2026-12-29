@@ -1,29 +1,34 @@
 # MikroTik VPN Control
 
-Persian RTL installable PWA for monitoring and switching MikroTik VPN profiles.
+Persian RTL PWA + Cloudflare Worker + private read-only bridge.
 
-## Current status
-Initial PWA and Cloudflare Worker API scaffold. It does **not** yet control the router. A secure bridge reachable from the Worker must be installed/configured first. Never expose RouterOS API (8728/8729) directly to the public internet.
+## Current implementation
+- PWA frontend.
+- Worker API gateway with APP_TOKEN and BRIDGE_TOKEN checks.
+- Local bridge source under `bridge/`; it binds only to 127.0.0.1 and exposes read-only router status.
+- No VPN switching is enabled yet. Router control remains read-only until status and route safety are verified.
 
-## Architecture
-- PWA: Persian RTL interface, installable on iOS/Android/desktop.
-- Cloudflare Worker: authenticated API gateway.
-- Private bridge: outbound-only connection from a trusted LAN device to the Worker; talks to RouterOS locally.
-- RouterOS: dedicated least-privilege account and firewall rules.
+## Router requirements
+RouterOS 7.25.x supports the REST API. Enable `www-ssl` only for the bridge host/LAN, create a dedicated restricted RouterOS user, and do not expose 8728/8729 or www-ssl to the internet. Use a valid TLS certificate where possible. The bridge currently allows a self-signed certificate for the private LAN endpoint; restrict access to the Surface and replace this with certificate validation when a trusted cert is installed.
 
-## Development
-Requires Node.js 20+ and Wrangler.
-```bash
+## Run bridge on Windows Surface
+Install Node.js 20+. In PowerShell, from the bridge folder:
+```powershell
+$env:ROUTER_URL="https://192.168.100.85"
+$env:ROUTER_USER="bridge-readonly"
+$env:ROUTER_PASS="YOUR_ROUTEROS_PASSWORD"
+$env:BRIDGE_TOKEN="A_LONG_RANDOM_SECRET"
 npm install
-npm run dev
+npm start
 ```
+Keep these values out of GitHub. The local process listens only on 127.0.0.1:8787.
 
-## Deploy
-```bash
-npx wrangler deploy
-```
+## Cloudflare Tunnel
+Create an authenticated Cloudflare Tunnel on the Surface and route a private hostname to `http://127.0.0.1:8787`. Protect it with Cloudflare Access. Configure Worker secrets APP_TOKEN, BRIDGE_URL (the Access-protected tunnel URL) and BRIDGE_TOKEN. Do not publish the RouterOS management service.
 
-Configure Worker secrets before enabling API operations: APP_TOKEN, BRIDGE_URL, BRIDGE_TOKEN. Do not put secrets in Git or frontend code.
+## API
+- `GET /health`: local process health.
+- `GET /status`: authenticated, read-only interface and default-route snapshot.
 
 ## Safety
-The UI shows that the bridge is not configured until a real bridge responds. VPN switching, kill switch, and live traffic must not be represented as operational until the bridge and router-side commands have been tested.
+This version does not modify routes, enable/disable VPN interfaces, or change firewall rules. Validate router status and failover design before adding write operations.
